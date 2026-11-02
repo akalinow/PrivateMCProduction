@@ -16,6 +16,11 @@ eras_conditions = {
     "Run2024":"--era Run3_2024  --conditions 142X_mcRun3_2025_realistic_v4 --geometry DB:Extended",
     "Run2029":"--era Phase2C17I13M9  --conditions auto:phase2_realistic_T33 --geometry ExtendedRun4D110",
     }
+#auto:phase2_realistic_T33 was removed from autoCond in CMSSW_20_X. Use the default Phase-2 GT there,
+#together with the geometry and era it is meant for (Run4D128 in CMSSW_20_1_X).
+from Configuration.AlCa.autoCond import autoCond
+if "phase2_realistic_T33" not in autoCond:
+    eras_conditions["Run2029"] = "--era Phase2C26I13M9  --conditions auto:phase2_realistic --geometry ExtendedRun4D128"
 #########################################
 #########################################
 def runCMSDriver(era, withPileUp, withReco, generator_fragment):
@@ -66,6 +71,8 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
         premix_switches += "--customise L1Trigger/Configuration/customisePhase2TTOn110.customisePhase2TTOn110 "
         premix_switches += "--customise Configuration/DataProcessing/Utils.addMonitoring "
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_L1TkMuonsGmt "
+        premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_L1MuonOnly "
+        premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_noCaloDigi "
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_outputCommands "
               
     if withReco:

@@ -14,14 +14,14 @@ eventsPerJob = 4000
 numberOfJobs = 500
 outLFNDirBase = "/store/user/akalinow/Data/SingleMu/"
 storage_element="T3_CH_CERNBOX"
-outputDatasetTag = "14_2_1_11_03_2025"
+outputDatasetTag = "20_1_0_p4_30_10_2026"
 withPileUp = False
 withReco = False
-runLocal = True
+runLocal = False
 turnOffG4Secondary = False
 
-iPtTest = 0 
-signTest = 1
+iPtTest = None
+signTest = -1
 etaRange = (-2.5,2.5)# GMT  #(0.8, 1.3) #OMTF
 #########################################
 #########################################

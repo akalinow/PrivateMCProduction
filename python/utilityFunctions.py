@@ -71,7 +71,10 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
         premix_switches += "--customise L1Trigger/Configuration/customisePhase2TTOn110.customisePhase2TTOn110 "
         premix_switches += "--customise Configuration/DataProcessing/Utils.addMonitoring "
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_L1TkMuonsGmt "
+        #Memory reduction, needed to stay below maxMemoryMB=3000 on CRAB (peak RSS 3.13 -> 2.29 GB):
+        #run only the muon part of the L1 emulation (incl. Phase-1 uGMT and Phase-2 GMT up to tkMuons)
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_L1MuonOnly "
+        #and skip ECAL/HCAL/HGCal digitisation (calo SimHits are still produced)
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_noCaloDigi "
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_outputCommands "
               
@@ -207,6 +210,7 @@ def prepareCrabCfg(workAreaName,
     config.JobType.pluginName = 'PrivateMC'
     config.JobType.psetName = 'PSet.py'
     config.JobType.numCores = 1
+    #jobs above the limit are killed by CRAB with exit code 50660 (memory is allocated in steps of 250 MB)
     config.JobType.maxMemoryMB = 3000
     
     config.General.requestName = requestName

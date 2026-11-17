@@ -6,10 +6,29 @@ import FWCore.ParameterSet.Config as cms
 from crab3 import *
 #########################################
 #########################################
+#Phase-2 has no PREMIX library, so Run2029 uses classic mixing with MinBias GEN-SIM (as in the central Phase2Fall26 PU200 production)
+pileup_datasets = {
+    "Run2029":"/MinBias_TuneCP5_14TeV-pythia8/Phase2Fall26GS-minbias_200X_mcRun4_realistic_v1-v1/GEN-SIM",
+    }
 pileup_inputs = {
     "Run2023":" ",
-    "Run2029":" ",
+    "Run2029":"--pileup AVE_200_BX_25ns --pileup_input dbs:"+pileup_datasets["Run2029"],
     }
+#########################################
+#########################################
+def pileupSites(era):
+    '''Sites with a disk replica of the pileup dataset. CRAB has no pileup input,
+       so jobs are whitelisted to these sites to read the pileup from local storage.'''
+
+    if era not in pileup_datasets:
+        return []
+    query = "site dataset="+pileup_datasets[era]
+    sites = os.popen('dasgoclient -query="'+query+'"').read().split()
+    #T1 disk endpoints (e.g. T1_US_FNAL_Disk) run jobs under the T1 site name
+    sites = [aSite.replace("_Disk","") for aSite in sites if not aSite.endswith("_Tape")]
+    sites = sorted(set(sites))
+    print(colored("Pileup sites:","blue"),sites)
+    return sites
 #########################################
 #########################################
 eras_conditions = {
@@ -55,10 +74,12 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
     else:
         premix_switches += " "
     if withPileUp:
-         premix_switches = premix_switches.replace("DIGI","DIGI,DATAMIX")
-         premix_switches += pileup_inputs[era]+" "
-         premix_switches += "--procModifiers premix_stage2 --datamix PreMix "
-         
+        premix_switches += pileup_inputs[era]+" "
+        #PreMix (DATAMIX step + premix_stage2) only where a premixed library exists, i.e. not for Phase-2
+        if era!="Run2029":
+            premix_switches = premix_switches.replace("DIGI,","DIGI,DATAMIX,",1)
+            premix_switches += "--procModifiers premix_stage2 --datamix PreMix "
+
     if era=="Run2023":
         premix_switches += "--beamspot  VtxSmearedRealistic "
         premix_switches += "--customise Configuration/DataProcessing/Utils.addMonitoring "
@@ -88,10 +109,16 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
     command += "--mc --eventcontent FEVTSIM "
     command += premix_switches 
     command += eras_conditions[era] +" "
-    command += "--nThreads 1 "
+    if withPileUp:
+        #PU200 jobs need >3000 MB, so CRAB requires 2 cores and the same number of threads in the PSet.
+        #A single stream keeps one event in memory at a time.
+        command += "--nThreads 2 --nStreams 1 "
+    else:
+        command += "--nThreads 1 "
     command += "--python_filename PSet.py -n 2 --no_exec "    
 
-    if generator_fragment.find("DoubleMu")==-1 and generator_fragment.find("DoubleDisplacedMu")==-1:
+    if (generator_fragment.find("DoubleMu")==-1 and generator_fragment.find("DoubleDisplacedMu")==-1
+        and generator_fragment.find("MinBias")==-1):
         command += "--customise SimG4Core/CustomPhysics/Exotica_HSCP_SIM_cfi.customise "
 
     print(colored("cmsDriver command:\n","blue"),command)
@@ -183,6 +210,55 @@ def adaptStopGunParameters(process, mass):
     return process 
 #########################################
 #########################################
+#Products read by analysis_DataDump_20_1_0_pre4/phase2GMT_DataDump.py (checked with the
+#ReadBranches section of the framework job report, see thinEventContent_cfg.py there).
+thinOutputCommands = ['drop *',
+                      #gen / sim truth
+                      'keep *_genParticles_*_*',
+                      'keep *_addPileupInfo_*_*',
+                      'keep SimTracks_g4SimHits_*_*',
+                      'keep SimVertexs_g4SimHits_*_*',
+                      'keep *_mix_MergedTrackTruth_*',
+                      #muon system digis and trigger primitives (DT/CSC/RPC/GEM)
+                      'keep *_simMuonDTDigis_*_*',
+                      'keep *_simMuonCSCDigis_*_*',
+                      'keep *_simMuonRPCDigis_*_*',
+                      'keep *_simMuonGEMPadDigiClusters_*_*',
+                      'keep *_simDtTriggerPrimitiveDigis_*_*',
+                      'keep *_simCscTriggerPrimitiveDigis_*_*',
+                      #Phase-1 track finders and uGMT
+                      'keep *_simBmtfDigis_*_*',
+                      'keep *_simKBmtfDigis_*_*',
+                      'keep *_simOmtfDigis_*_*',
+                      'keep *_simEmtfDigis_*_*',
+                      'keep *_simEmtfDigisPhase2_*_*',
+                      'keep *_simGmtStage2Digis_*_*',
+                      #L1 tracks and their truth association (no stubs/clusters)
+                      'keep *_l1tTTTracksFromTrackletEmulation_Level1TTTracks_*',
+                      'keep *_l1tTTTracksFromExtendedTrackletEmulation_Level1TTTracks_*',
+                      'keep *_TTTrackAssociatorFromPixelDigis_Level1TTTracks_*',
+                      'keep *_TTTrackAssociatorFromPixelDigisExtended_Level1TTTracks_*',
+                      ]
+#Phase-2 tracker digis: input to the L1TrackTrigger rerun (TT clusters/stubs/tracks).
+#Keep by type: mix:Tracker also holds PixelDigiSimLinks (8.5 MB/event for PU200).
+pixelOutputCommands = ['keep Phase2TrackerDigiedmDetSetVector_mix_Tracker_*']
+
+def setEventContent(process, eventContent):
+    '''full      - FEVTSIM content as set by customize_outputCommands (~24 MB/event for PU200)
+       thin_noPX - only what phase2GMT_DataDump.py reads (~0.4 MB/event for PU200)
+       thin_wPX  - thin_noPX + Phase-2 tracker digis, enough to rerun L1TrackTrigger (~1.3 MB/event for PU200)'''
+
+    if eventContent=="full":
+        return process
+    outputCommands = list(thinOutputCommands)
+    if eventContent=="thin_wPX":
+        outputCommands += pixelOutputCommands
+    elif eventContent!="thin_noPX":
+        raise ValueError("Unknown eventContent: "+eventContent+". Use full, thin_noPX or thin_wPX")
+    process.FEVTSIMoutput.outputCommands = cms.untracked.vstring(outputCommands)
+    return process
+#########################################
+#########################################
 def dumpProcess(process, fileName):
 
     process.MessageLogger.cerr.FwkReport.reportEvery = cms.untracked.int32(1000)
@@ -198,7 +274,9 @@ def prepareCrabCfg(workAreaName,
                    outLFNDirBase,
                    storage_element,
                    requestName,
-                   outputDatasetTag):
+                   outputDatasetTag,
+                   maxMemoryMB = 3000,
+                   siteWhitelist = []):
     
     outputPrimaryDataset = requestName
     print(colored("requestName:","blue"),requestName)          
@@ -209,9 +287,13 @@ def prepareCrabCfg(workAreaName,
     config.JobType.allowUndistributedCMSSW = True
     config.JobType.pluginName = 'PrivateMC'
     config.JobType.psetName = 'PSet.py'
-    config.JobType.numCores = 1
     #jobs above the limit are killed by CRAB with exit code 50660 (memory is allocated in steps of 250 MB)
-    config.JobType.maxMemoryMB = 3000
+    #PU200 (classic mixing) needs more: peak RSS 3.69-3.89 GB measured with CMSSW_20_1_0_pre4
+    config.JobType.maxMemoryMB = maxMemoryMB
+    #CRAB allows at most 3000 MB for a 1 core job and 2500 MB/core otherwise, so request more cores
+    #when more memory is needed. The PSet must use the same number of threads (runCMSDriver sets
+    #--nThreads 2 --nStreams 1 for PU jobs, matching numCores=2 for maxMemoryMB=5000)
+    config.JobType.numCores = 1 if maxMemoryMB<=3000 else math.ceil(maxMemoryMB/2500)
     
     config.General.requestName = requestName
     config.General.workArea = workAreaName
@@ -223,7 +305,9 @@ def prepareCrabCfg(workAreaName,
     config.Data.outputDatasetTag = outputDatasetTag
 
     config.Site.storageSite = storage_element
-    
+    #empty list = no restriction; for PU jobs pass pileupSites(era)
+    config.Site.whitelist = siteWhitelist
+
     config.Data.unitsPerJob = eventsPerJob
     config.Data.totalUnits = eventsPerJob*numberOfJobs
 

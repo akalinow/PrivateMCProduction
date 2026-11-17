@@ -44,7 +44,9 @@ for iPt in range(0,3):
 
         prepareCrabCfg(workAreaName, eventsPerJob, numberOfJobs,
                     outLFNDirBase, storage_element, 
-                    requestName, outputDatasetTag)
+                    requestName, outputDatasetTag,
+                    maxMemoryMB = 5000 if withPileUp else 3000,
+                    siteWhitelist = pileupSites(era) if withPileUp else [])
 
         if not runLocal:
             os.system("crab submit -c crabTmp.py")

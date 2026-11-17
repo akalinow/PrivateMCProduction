@@ -87,6 +87,13 @@ submitJobs_SingleStopFlatPt.py
 submitJobs_SingleDisplacedMuFlatPt.py
 ```
 
+* MinBias with PU200 for the rate estimation (classic mixing with the Phase2Fall26 MinBias GEN-SIM,
+jobs whitelisted to the sites hosting the pileup):
+
+```Shell
+./submitJobs_MinBias.py
+```
+
 The eta range is set in the submission script:
 ```Python
 etaRange = (-2.5,2.5)

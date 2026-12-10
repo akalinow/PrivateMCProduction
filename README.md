@@ -3,6 +3,40 @@ Python scripts for running private Monte Carlo event production for the CMS expe
 
 ## Installation instructions:
 
+Branches: `devel_20_1_0_p4` (current: CMSSW_20_1_0_pre4, Run2029 Phase-2 and Run3 B physics),
+`devel_14_2_1`, `devel_13_1_0`, `devel_12_5_2_p1` (older releases).
+
+* setup of the CMSSW_20_1_0_pre4 area (el9_amd64_gcc14) used for the current production. Only the geometry packages
+  are checked out from CMSSW, the private customisations (e.g. `customize_L1MuonOnly`, thin event content) are in
+  `UserCode/OmtfAnalysis/python/privateCustomizations.py`:
+
+```Shell
+scram project CMSSW CMSSW_20_1_0_pre4
+cd CMSSW_20_1_0_pre4/src/
+cmsenv
+git cms-init
+git cms-addpkg Configuration/Geometry Geometry/CMSCommonData
+
+mkdir -p Configuration/GenProduction/
+git clone git@github.com:cms-sw/genproductions.git Configuration/GenProduction
+mv  Configuration/GenProduction/genfragments Configuration/GenProduction/python
+rm -rf  Configuration/GenProduction/python/ThirteenTeV/DisappTrksAMSB/
+rm -rf  Configuration/GenProduction/python/ThirteenTeV/DelayedJets/
+rm -rf  Configuration/GenProduction/python/ThirteenTeV/DMSIMP_Extensions
+rm -f   Configuration/GenProduction/python/EightTeV/Exotica_HSCP_SIM_cfi.py
+
+git clone git@github.com:akalinow/usercode-OmtfAnalysis UserCode/ -b devel_AK_20_1_0_pre4
+scram b -j 8
+
+cd ../../
+git clone git@github.com:akalinow/PrivateMCProduction.git -b devel_20_1_0_p4
+cd PrivateMCProduction
+ln -s $PWD/GenFragments $CMSSW_BASE/src/Configuration/GenProduction/python/GenFragments
+cd $CMSSW_BASE/src && scram b -j 8
+```
+
+### Older releases
+
 ```Shell
 cd CMSSW_14_2_1_pre2/src/
 cmsenv
@@ -57,7 +91,7 @@ git clone git@github.com:akalinow/usercode-OmtfAnalysis UserCode/ -b devel_AK
 
 ```Shell
 cd ../../../../
-git clone git@github.com:akalinow/PrivateMCProduction.git -b devel_14_2_1
+git clone git@github.com:akalinow/PrivateMCProduction.git -b devel_14_2_1 #devel_20_1_0_p4 for CMSSW_20_1_0_pre4
 cd PrivateMCProduction
 ```
 

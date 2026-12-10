@@ -101,6 +101,29 @@ are documented in the `samples` dictionary of the script.
 ./submitJobs_BPhys_MiniAOD.py
 ```
 
+## Copying output from the Świerk SE (T1_PL_NCBJ_Disk)
+
+Scripts in [python](python), for the CRAB analysis output `/store/user/akalinow/Data/Analysis/<tag>`.
+Both copy only files that are missing locally (or have a different size), so they can be rerun after resubmissions.
+
+* [python/copyFromNCBJ.sh](python/copyFromNCBJ.sh): lists the tag with `xrdfs` and copies the files with `xrdcp`.
+  Run in the container after `cmsenv` (grid proxy needed), in the directory that will hold `<tag>/`:
+
+```Shell
+cd analysis_DataDump_<release>
+<path to>/PrivateMCProduction/python/copyFromNCBJ.sh <tag> [nParallel]
+```
+
+  It writes `<tag>.list.sizes`, the log `<tag>.copy.log` and the failed files in `<tag>.missing.sizes`.
+
+* [python/copyViaLxplus.sh](python/copyViaLxplus.sh): for files that fail with `Redirect limit has been reached`.
+  Some Świerk pool nodes have only IPv6 addresses, so hosts without IPv6 cannot read them; the files are read on lxplus
+  and streamed back over ssh. Run outside the container, in an interactive terminal (lxplus password), with a local grid proxy:
+
+```Shell
+<path to>/PrivateMCProduction/python/copyViaLxplus.sh <tag>.missing.sizes <tag> [remoteBasePath] [nParallel]
+```
+
 ## Common settings of the submission scripts
 
 | Variable | Meaning |

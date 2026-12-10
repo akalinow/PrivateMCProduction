@@ -7,11 +7,14 @@ from crab3 import *
 #########################################
 #########################################
 #Phase-2 has no PREMIX library, so Run2029 uses classic mixing with MinBias GEN-SIM (as in the central Phase2Fall26 PU200 production)
+#Run3 uses the central PreMix library (Run3_2024 conditions, as in RunIII2024Summer24DRPremix)
 pileup_datasets = {
+    "Run2024":"/Neutrino_E-10_gun/RunIIISummer24PrePremix-Premixlib2024_140X_mcRun3_2024_realistic_v26-v1/PREMIX",
     "Run2029":"/MinBias_TuneCP5_14TeV-pythia8/Phase2Fall26GS-minbias_200X_mcRun4_realistic_v1-v1/GEN-SIM",
     }
 pileup_inputs = {
     "Run2023":" ",
+    "Run2024":"--pileup_input dbs:"+pileup_datasets["Run2024"],
     "Run2029":"--pileup AVE_200_BX_25ns --pileup_input dbs:"+pileup_datasets["Run2029"],
     }
 #########################################
@@ -32,7 +35,7 @@ def pileupSites(era):
 #########################################
 #########################################
 eras_conditions = {
-    "Run2024":"--era Run3_2024  --conditions 142X_mcRun3_2025_realistic_v4 --geometry DB:Extended",
+    "Run2024":"--era Run3_2024  --conditions auto:phase1_2024_realistic --geometry DB:Extended",
     "Run2029":"--era Phase2C17I13M9  --conditions auto:phase2_realistic_T33 --geometry ExtendedRun4D110",
     }
 #auto:phase2_realistic_T33 was removed from autoCond in CMSSW_20_X. Use the default Phase-2 GT there,
@@ -42,7 +45,31 @@ if "phase2_realistic_T33" not in autoCond:
     eras_conditions["Run2029"] = "--era Phase2C26I13M9  --conditions auto:phase2_realistic --geometry ExtendedRun4D128"
 #########################################
 #########################################
-def runCMSDriver(era, withPileUp, withReco, generator_fragment):
+#HLT menu used in RunIII2024Summer24DRPremix
+hltMenu_Run2024 = "2024v14"
+#########################################
+#########################################
+def enableHLTESModules(process, hltMenu):
+    '''With HLT and offline RECO in one process, several HLT ES modules (e.g. the HCAL Alpaka
+       hcalMahiConditionsESProducer) have the same label as offline ones and end up only in an
+       offline Task that is not scheduled. cmsRun disables ES modules that are only in unscheduled
+       Tasks (FWCore/ParameterSet/python/Config.py), so the HLT fails with NoRecord
+       (HcalMahiConditionsRcd). Take the HLT menu ES modules out of all Tasks, as in an HLT-only job.'''
+
+    import importlib
+    hlt = importlib.import_module("HLTrigger.Configuration.HLT_"+hltMenu+"_cff").fragment
+    hltES = set(hlt.es_producers_()) | set(hlt.es_sources_())
+    nRemoved = 0
+    for task in process.tasks.values():
+        for label in hltES:
+            if hasattr(process, label) and task.contains(getattr(process, label)):
+                task.remove(getattr(process, label))
+                nRemoved += 1
+    print(colored("HLT ES modules taken out of Tasks:","blue"), nRemoved)
+    return process
+#########################################
+#########################################
+def runCMSDriver(era, withPileUp, withReco, generator_fragment, withMiniAOD=False):
 
     # cmsDriver configuration based on following MC request:
     # https://cms-pdmv.cern.ch/mcm/requests?dataset_name=DYToLL_M-10To50_TuneCP5_14TeV-pythia8&page=0&shown=127
@@ -69,7 +96,14 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
     
     
     premix_switches = "--step GEN,SIM,DIGI,L1"
-    if withReco:
+    if withReco and era=="Run2024":
+        #full reconstruction as in RunIII2024Summer24DRPremix (HLT menu 2024v14)
+        premix_switches += ",DIGI2RAW,HLT:"+hltMenu_Run2024+",RAW2DIGI,L1Reco,RECO,RECOSIM"
+        #MiniAOD (PAT) in the same job, as in RunIII2024Summer24MiniAOD
+        if withMiniAOD:
+            premix_switches += ",PAT"
+        premix_switches += " "
+    elif withReco:
         premix_switches += ",DIGI2RAW,HLT:@fake2,RAW2DIGI,RECO,RECOSIM "
     else:
         premix_switches += " "
@@ -84,6 +118,12 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
         premix_switches += "--beamspot  VtxSmearedRealistic "
         premix_switches += "--customise Configuration/DataProcessing/Utils.addMonitoring "
         premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_outputCommands "  
+
+    if era=="Run2024":
+        #as in RunIII2024Summer24GS/DRPremix: beam spot from the GT
+        premix_switches += "--beamspot DBrealistic "
+        premix_switches += "--customise Configuration/DataProcessing/Utils.addMonitoring "
+        premix_switches += "--customise UserCode/OmtfAnalysis/privateCustomizations.customize_outputCommands "
 
     if era=="Run2029":
         premix_switches = premix_switches.replace("DIGI,L1","DIGI,L1TrackTrigger,L1")
@@ -106,10 +146,19 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
     command += generator_fragment+" "
     command += "--processName fullsim " 
     command += "--fileout file:FEVTSIM.root " 
-    command += "--mc --eventcontent FEVTSIM "
+    if withReco and withMiniAOD:
+        #two output modules: FEVTSIMoutput and MINIAODSIMoutput
+        command += "--mc --eventcontent FEVTSIM,MINIAODSIM --datatier GEN-SIM-RECO,MINIAODSIM "
+    else:
+        command += "--mc --eventcontent FEVTSIM "
     command += premix_switches 
     command += eras_conditions[era] +" "
-    if withPileUp:
+    if withPileUp and withReco and era=="Run2024":
+        #Run3 premix + HLT + RECO + PAT: peak RSS 5.08 GB with 2 threads (CMSSW_14_0_21), so request
+        #maxMemoryMB=8000 -> numCores=4 in prepareCrabCfg (CRAB allows 1, 2, 4, 8 cores),
+        #with the same number of threads here
+        command += "--nThreads 4 --nStreams 2 "
+    elif withPileUp:
         #PU200 jobs need >3000 MB, so CRAB requires 2 cores and the same number of threads in the PSet.
         #A single stream keeps one event in memory at a time.
         command += "--nThreads 2 --nStreams 1 "
@@ -117,13 +166,56 @@ def runCMSDriver(era, withPileUp, withReco, generator_fragment):
         command += "--nThreads 1 "
     command += "--python_filename PSet.py -n 2 --no_exec "    
 
-    if (generator_fragment.find("DoubleMu")==-1 and generator_fragment.find("DoubleDisplacedMu")==-1
-        and generator_fragment.find("MinBias")==-1):
+    #custom G4 physics only for the HSCP (stau, stop) fragments
+    if generator_fragment.find("Stau")!=-1 or generator_fragment.find("Stop")!=-1:
         command += "--customise SimG4Core/CustomPhysics/Exotica_HSCP_SIM_cfi.customise "
 
     print(colored("cmsDriver command:\n","blue"),command)
     os.system(command)
     from PSet import process
+    if withReco and era=="Run2024":
+        #'keep *Track*' from customize_outputCommands also selects the HLT (Alpaka) pixel SoA products,
+        #which have no ROOT streamer (FatalRootError for SiPixelHitStatusAndCharge). HLT internal
+        #products are not needed; TriggerResults has a different module label and is kept.
+        process.FEVTSIMoutput.outputCommands.extend(['drop *_hlt*_*_*',
+                                                     'drop *SoA*_*_*_*',
+                                                     'drop *Portable*_*_*_*'])
+        #With GEN..HLT in one job the generator filter is inserted in all Paths, but not in the HLT
+        #EndPath (trigger summary only). It would run SIM on filtered-out events (no HepMCProduct).
+        if hasattr(process, "HLTAnalyzerEndpath"):
+            process.schedule.remove(process.HLTAnalyzerEndpath)
+            del process.HLTAnalyzerEndpath
+        process = enableHLTESModules(process, hltMenu_Run2024)
+        #PAT reads the trigger from process "HLT". Here the HLT runs in this process, so point the
+        #PAT trigger modules to it. (Renaming the process to HLT does not work: offline RECO, e.g.
+        #CSCHaloData, would then read TriggerResults of its own process -> unrunnable schedule.)
+        process = setPATTriggerProcess(process, process.name_())
+    return process
+#########################################
+#########################################
+def setPATTriggerProcess(process, hltProcess):
+    '''PAT (MiniAOD) reads the trigger (TriggerResults, hltTriggerSummaryAOD) from process "HLT".
+       In the private production HLT runs in the "fullsim" process, together with GEN..RECO.'''
+
+    if hasattr(process, "patTrigger"):
+        process.patTrigger.processName = hltProcess
+    for label in ["patMuons", "patDisplacedMuons", "slimmedPatTrigger"]:
+        if hasattr(process, label) and hasattr(getattr(process, label), "triggerResults"):
+            getattr(process, label).triggerResults = cms.InputTag("TriggerResults", "", hltProcess)
+    return process
+#########################################
+#########################################
+def addAODContent(process):
+    '''Add the standard AODSIM products to FEVTSIM, so MiniAOD can be made from it later
+       (PF candidates, vertices, photons, electrons, jets, MET, generator info, L1 and HLT summary).
+       Only the AODSIM keep statements are appended, after all other keep/drop statements, so AOD
+       products dropped by the custom content (e.g. hltTriggerSummaryAOD by 'drop *_hlt*_*_*')
+       are kept again. Call it after setEventContent and dropIntermediateTracks.'''
+
+    from Configuration.EventContent.EventContent_cff import AODSIMEventContent
+    keeps = [c for c in AODSIMEventContent.outputCommands if c.strip().startswith("keep")]
+    process.FEVTSIMoutput.outputCommands.extend(keeps)
+    print(colored("AODSIM keep statements added to FEVTSIM:","blue"), len(keeps))
     return process
 #########################################
 #########################################
@@ -226,6 +318,7 @@ thinOutputCommands = ['drop *',
                       'keep *_simMuonGEMPadDigiClusters_*_*',
                       'keep *_simDtTriggerPrimitiveDigis_*_*',
                       'keep *_simCscTriggerPrimitiveDigis_*_*',
+                      'keep *_dtTriggerPhase2PrimitiveDigis_*_*',
                       #Phase-1 track finders and uGMT
                       'keep *_simBmtfDigis_*_*',
                       'keep *_simKBmtfDigis_*_*',
@@ -256,6 +349,48 @@ def setEventContent(process, eventContent):
     elif eventContent!="thin_noPX":
         raise ValueError("Unknown eventContent: "+eventContent+". Use full, thin_noPX or thin_wPX")
     process.FEVTSIMoutput.outputCommands = cms.untracked.vstring(outputCommands)
+    return process
+#########################################
+#########################################
+def trimPremixFiles(process, nFiles, seed=12345):
+    '''The PreMix library has O(500k) files. cmsDriver puts the full list in the PSet (~90 MB),
+       too large for the CRAB sandbox. Keep a reproducible random subset.'''
+
+    if not hasattr(process, "mixData"):
+        return process
+    import random
+    files = list(process.mixData.input.fileNames)
+    if len(files)>nFiles:
+        files = random.Random(seed).sample(files, nFiles)
+    process.mixData.input.fileNames = cms.untracked.vstring(files)
+    print(colored("PreMix files kept:","blue"),len(files))
+    return process
+#########################################
+#########################################
+def dropIntermediateTracks(process):
+    '''Full Run3 RECO: 'keep *Track*' in customize_outputCommands also keeps every intermediate
+       tracking collection (iterative step tracks/extras/hits, track candidates, pre-merging
+       general tracks, PF tracks): ~90% of FEVTSIM. Drop them, keep generalTracks, muon tracks
+       (standAlone/global/tevMuons), TrackingParticles and SimTracks.
+       Must be called after setEventContent (drops have to come after the keeps).'''
+
+    process.FEVTSIMoutput.outputCommands.extend([
+        'drop *_*StepTracks*_*_*',                 #iterative tracking steps (+PreSplitting)
+        'drop *_*StepTrackCandidates*_*_*',
+        'drop TrackCandidates_*_*_*',
+        'drop *_earlyGeneralTracks_*_*',
+        'drop *_preDuplicateMergingGeneralTracks_*_*',
+        'drop *_preDuplicateMergingDisplacedTracks_*_*',
+        'drop *_mergedDuplicateTracks_*_*',
+        'drop *_mergedDuplicateDisplacedTracks_*_*',
+        'drop *_displacedRegionalStepInputTracks_*_*',
+        'drop *_muonSeededTracks*_*_*',
+        'drop *PFRecTrack*_*_*_*',
+        'drop *_*FromConversions_*_*',
+        'drop *_conversionStepTracks_*_*',
+        'drop *_*ghostTracks*_*_*',
+        'drop *_*_ghostTracks_*',
+    ])
     return process
 #########################################
 #########################################
@@ -293,7 +428,9 @@ def prepareCrabCfg(workAreaName,
     #CRAB allows at most 3000 MB for a 1 core job and 2500 MB/core otherwise, so request more cores
     #when more memory is needed. The PSet must use the same number of threads (runCMSDriver sets
     #--nThreads 2 --nStreams 1 for PU jobs, matching numCores=2 for maxMemoryMB=5000)
-    config.JobType.numCores = 1 if maxMemoryMB<=3000 else math.ceil(maxMemoryMB/2500)
+    #CRAB accepts only numCores in (1, 2, 4, 8): take the smallest allowed value covering the memory
+    minCores = 1 if maxMemoryMB<=3000 else math.ceil(maxMemoryMB/2500)
+    config.JobType.numCores = min(n for n in (1, 2, 4, 8) if n>=minCores)
     
     config.General.requestName = requestName
     config.General.workArea = workAreaName

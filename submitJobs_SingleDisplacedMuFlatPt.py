@@ -17,7 +17,7 @@ outLFNDirBase = "/store/user/akalinow/Data/SingleMu/"
 #storage_element="T3_CH_CERNBOX"
 storage_element="T1_PL_NCBJ_Disk"
 #tag: <release>_<PU>_<date><tagVersion>, e.g. 20_1_0_p4_PU200_13_11_2026_v4
-tagVersion = ""
+tagVersion = "_dxy3m"
 withPileUp = True
 withReco = False
 runLocal = False
@@ -32,8 +32,8 @@ iPtTest = None
 signTest = None
 etaRange = (-3,3)
 ##NOTE: displacement expressed in mm
-dxyRange = (0,1000)
-LxyMax = 1000
+dxyRange = (0,3000)
+LxyMax = 3000
 LzMax = 1000
 #########################################
 #########################################

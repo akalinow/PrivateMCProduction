@@ -61,6 +61,24 @@ git clone git@github.com:akalinow/PrivateMCProduction.git -b devel_14_2_1
 cd PrivateMCProduction
 ```
 
+* the private generator fragments are read from `Configuration/GenProduction/python/GenFragments/`.
+  Link the [GenFragments](GenFragments) directory there in every CMSSW area used for production and rebuild:
+
+```Shell
+ln -s $PWD/GenFragments $CMSSW_BASE/src/Configuration/GenProduction/python/GenFragments
+cd $CMSSW_BASE/src && scram b -j 4
+```
+
+### CMSSW areas in use
+
+| Area | Era | Samples |
+|---|---|---|
+| `CMSSW_20_1_0_pre4` (el9_amd64_gcc14) | `Run2029` (Phase-2, `--era Phase2C26I13M9 --conditions auto:phase2_realistic --geometry ExtendedRun4D128`) | single muons, displaced muons, HSCP, MinBias PU200 |
+| `CMSSW_14_0_21` | `Run2024` (Run3, `--era Run3_2024 --conditions auto:phase1_2024_realistic`) | B physics (`submitJobs_BPhys*.py`) |
+
+Run the submission scripts after `cmsenv` in the matching area and `source /cvmfs/cms.cern.ch/common/crab-setup.sh`.
+CRAB needs a grid proxy (`voms-proxy-init -voms cms`).
+
 ## Run instructions
 
 * the private generator fragment templates are stored in the [GenFragments](GenFragments) directory
@@ -87,12 +105,41 @@ submitJobs_SingleStopFlatPt.py
 submitJobs_SingleDisplacedMuFlatPt.py
 ```
 
+  The displacement range of `submitJobs_SingleDisplacedMuFlatPt.py` is set in mm:
+  `dxyRange = (0,3000)`, `LxyMax = 3000`, `LzMax = 1000` (muons up to 3 m from the beam line, tag suffix `_dxy3m`).
+
 * MinBias with PU200 for the rate estimation (classic mixing with the Phase2Fall26 MinBias GEN-SIM,
 jobs whitelisted to the sites hosting the pileup):
 
 ```Shell
 ./submitJobs_MinBias.py
 ```
+
+* B physics samples for Run3 (Pythia8 + EvtGen, 13.6 TeV, `BdToJpsiPi0` and `BsToPhiGamma`) with the Run3 pileup
+from the central 2024 PreMix library and full reconstruction (`HLT:2024v14`, `RAW2DIGI`, `L1Reco`, `RECO`, `RECOSIM`)
+in one job. Run in `CMSSW_14_0_21`. Each sample is prepared in a separate python process;
+`./submitJobs_BPhys.py <sampleName>` prepares a single sample. The generator filter efficiency and the timing
+are documented in the `samples` dictionary of the script.
+
+```Shell
+./submitJobs_BPhys.py
+```
+
+  MiniAOD (PAT step) from the published FEVTSIM datasets (CRAB publishes only one output dataset per task):
+
+```Shell
+./submitJobs_BPhys_MiniAOD.py
+```
+
+## Common settings of the submission scripts
+
+| Variable | Meaning |
+|---|---|
+| `runLocal` | `True`: only write `PSet.py` and `crabTmp.py` (e.g. for a local `cmsRun PSet.py` test), no `crab submit` |
+| `storage_element` | `T3_CH_CERNBOX` (default) or `T1_PL_NCBJ_Disk` (Świerk SE, used for the PU200 samples) |
+| `tagVersion` | suffix of the output dataset tag `<release>_<PU>_<date><tagVersion>` |
+| `withPileUp`, `withReco` | pileup mixing (classic mixing for `Run2029`, PreMix for `Run2024`) and the RECO steps |
+| `eventContent` | `full` (`customize_outputCommands`), `thin_noPX` or `thin_wPX` (Phase-2 thin content for the L1 muon studies, `thin_wPX` keeps the Phase-2 tracker digis for the L1 track trigger rerun) |
 
 The eta range is set in the submission script:
 ```Python

@@ -33,7 +33,18 @@ cd $CMSSW_BASE/src && scram b -j 8
 ```
 
 Production settings: era `Run2029` (`--era Phase2C26I13M9 --conditions auto:phase2_realistic --geometry ExtendedRun4D128`).
-The B physics scripts (`submitJobs_BPhys*.py`, era `Run2024`) run in a CMSSW_14_0_21 area prepared the same way.
+The B physics scripts (`submitJobs_BPhys*.py`, era `Run2024`) run in a CMSSW_14_0_21 area that needs only the GenFragments
+link and `UserCode/OmtfAnalysis/python/privateCustomizations.py` (the same file as in `devel_AK_20_1_0_pre4`):
+
+```Shell
+scram project CMSSW CMSSW_14_0_21
+cd CMSSW_14_0_21/src/
+cmsenv
+mkdir -p Configuration/GenProduction/python UserCode/OmtfAnalysis/python
+ln -s <path to>/PrivateMCProduction/GenFragments Configuration/GenProduction/python/GenFragments
+cp <path to>/CMSSW_20_1_0_pre4/src/UserCode/OmtfAnalysis/python/privateCustomizations.py UserCode/OmtfAnalysis/python/
+scram b -j 8
+```
 
 Run the submission scripts after `cmsenv` and `source /cvmfs/cms.cern.ch/common/crab-setup.sh`.
 CRAB needs a grid proxy (`voms-proxy-init -voms cms`).
